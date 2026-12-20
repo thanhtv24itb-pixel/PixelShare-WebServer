@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đăng bài – PixelShare</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="navbar"></div>
+
+<main>
+  <!-- Hiện khi chưa đăng nhập -->
+  <section class="gate" id="gate" hidden>
+    <h1>Đăng nhập để đăng bài</h1>
+    <p>Bạn cần đăng nhập trước khi tải ảnh lên.</p>
+    <button class="btn btn-primary" data-auth="login">Đăng nhập</button>
+    <button class="btn" data-auth="register">Đăng ký</button>
+  </section>
+
+  <!-- Form chỉ hiện khi đã đăng nhập -->
+  <section class="card-form" id="upload-card" hidden>
+    <h1>Đăng bài mới</h1>
+    <p class="sub" style="margin-top:4px">Chia sẻ một hoặc nhiều ảnh cùng phần mô tả ngắn.</p>
+
+
+    <form id="upload-form" action="/upload" method="POST" enctype="multipart/form-data">
+      <div class="field">
+        <label for="title">Tiêu đề</label>
+        <input type="text" id="title" name="title" maxlength="120" required placeholder="Ví dụ: Bình minh trên đỉnh Fansipan">
+      </div>
+
+      <!-- ĐOẠN CODE THÊM MỚI: Chọn danh mục -->
+      <div class="field">
+        <label for="category">Danh mục</label>
+        <select id="category" name="category" required style="padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; font-family: inherit; font-size: 15px;">
+          <option value="Phong cảnh">Phong cảnh</option>
+          <option value="Chân dung">Chân dung</option>
+          <option value="Kiến trúc">Kiến trúc</option>
+          <option value="Ẩm thực">Ẩm thực</option>
+          <option value="Đường phố">Đường phố</option>
+        </select>
+      </div>
+      <!-- KẾT THÚC ĐOẠN THÊM MỚI -->
+
+      <div class="field">
+        <label for="description">Mô tả ngắn</label>
+        <textarea id="description" name="description" maxlength="500" placeholder="Bức ảnh được chụp ở đâu, vào lúc nào?"></textarea>
+      </div>
+
+      <div class="field">
+        <label for="images">Hình ảnh</label>
+        <label class="drop" id="drop" for="images">
+          <strong>Kéo thả ảnh vào đây hoặc bấm để chọn</strong>
+          <small>JPG, JPEG, PNG, GIF, WEBP · 5 MB/ảnh · 25 MB/bài</small>
+          <input type="file" id="images" name="images" accept=".jpg,.jpeg,.png,.gif,.webp" multiple>
+        </label>
+        <div class="previews" id="previews"></div>
+        <small class="sub" id="file-count" aria-live="polite">0 ảnh · 0 MB</small>
+        <div class="notice upload-error" id="upload-error" role="alert" hidden></div>
+      </div>
+
+      <div class="form-foot">
+        <button type="submit" class="btn btn-primary">Đăng bài</button>
+      </div>
+    </form>
+  </section>
+</main>
+
+<script src="app.js"></script>
+<script type="module">
+const user = await verifiedViewer();
+renderNavbar('upload', user);
+
+const loggedIn = !!user;
+document.getElementById('gate').hidden = loggedIn;
+document.getElementById('upload-card').hidden = !loggedIn;
+if (!loggedIn && Auth.user()) {
+  document.querySelector('#gate p').textContent = 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
+}
+
+if (loggedIn) {
+  const input = document.getElementById('images');
+  const drop = document.getElementById('drop');
+  const previews = document.getElementById('previews');
+  const count = document.getElementById('file-count');
+
+  const form = document.getElementById('upload-form');
+  const button = form.querySelector('[type=submit]');
+  const error = document.getElementById('upload-error');
+  const MB = 1024 * 1024;
+  let selection = 0;
+  let valid = false;
+  let sending = false;
+
+  function notify(message) {
+    error.textContent = message;
+    error.hidden = !message;
+  }
+
+  async function showPreviews() {
+    const version = ++selection;
+    valid = false;
+    button.disabled = true;
+    previews.replaceChildren();
+    notify('');
+    const files = Array.from(input.files);
+    const total = files.reduce((sum, file) => sum + file.size, 0);
+    count.textContent = `${files.length} ảnh · ${(total / MB).toLocaleString('vi-VN', {maximumFractionDigits: 3})} MB (${total.toLocaleString('vi-VN')} byte)`;
+    if (!files.length) return notify('Hãy chọn ít nhất một ảnh.');
+    for (const file of files) {
+      const ext = file.name.split('.').pop().toLowerCase();
+      const mime = 'image/' + (ext === 'jpg' ? 'jpeg' : ext);
+      if (!/\.(jpe?g|png|gif|webp)$/i.test(file.name) ||
+          (file.type && file.type !== mime && file.type !== 'application/octet-stream'))
+        return notify(`“${file.name}” sai định dạng. Chỉ nhận JPG, JPEG, PNG, GIF và WEBP.`);
+      if (!file.size) return notify(`“${file.name}” là tệp rỗng.`);
+      if (file.size > 5 * MB) return notify(`“${file.name}” vượt giới hạn 5 MB mỗi ảnh.`);
+    }
+    if (total > 25 * MB) return notify('Tổng dung lượng ảnh vượt 25 MB. Hãy chọn lại ảnh.');
+
+    // Nếu chọn lại trong lúc giải mã, các ảnh cũ không được phép bật nút Đăng.
+    for (const file of files) {
+      const img = new Image();
+      img.alt = file.name;
+      img.src = URL.createObjectURL(file);
+      try {
+        await img.decode();
+      } catch {
+        if (version === selection) {
+          previews.replaceChildren();
+          notify(`Không đọc được “${file.name}”. Hãy chọn lại ảnh.`);
+        }
+        return;
+      } finally {
+        URL.revokeObjectURL(img.src);
+      }
+      if (version !== selection) return;
+      previews.appendChild(img);
+    }
+    valid = true;
+    button.disabled = false;
+  }
+
+  input.addEventListener('change', showPreviews);
+  ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e => {
+    if (sending) return;
+    input.files = e.dataTransfer.files;
+    showPreviews();
+  });
+
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (sending) return;
+    if (!valid) return notify('Hãy chọn ít nhất một ảnh hợp lệ trước khi đăng.');
+    const data = new FormData(form);
+    sending = input.disabled = button.disabled = true;
+    notify('');
+    try {
+      const response = await fetch(form.action, {method: 'POST', body: data});
+      if (response.redirected && response.ok) {
+        location.href = response.url;
+        return;
+      }
+      notify(response.headers.get('Content-Type')?.startsWith('text/plain')
+        ? await response.text() : 'Không thể đăng bài. Hãy thử lại.');
+    } catch {
+      notify('Mất kết nối tới máy chủ. Hãy kiểm tra danh sách bài viết trước khi gửi lại.');
+    } finally {
+      sending = input.disabled = button.disabled = false;
+    }
+  });
+}
+</script>
+</body>
+</html>

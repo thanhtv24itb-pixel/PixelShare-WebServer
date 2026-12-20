@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PixelShare – Chia sẻ hình ảnh cộng đồng</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="navbar"></div>
+
+<main>
+  <div class="head">
+    <div>
+      <h1 id="title">Bài viết mới nhất</h1>
+      <p class="sub" id="count"></p>
+    </div>
+    <a href="index.html" id="clear-filter" class="btn" hidden>Xoá bộ lọc ✕</a>
+  </div>
+  <div class="notice" id="guest-note" hidden>Bạn đang xem với tư cách khách. Ảnh được làm mờ – đăng nhập để xem rõ và đọc chi tiết.</div>
+  <div class="notice" id="post-message" role="status" hidden></div>
+  <section class="grid" id="grid" aria-live="polite"></section>
+</main>
+
+<script src="app.js"></script>
+<script type="module">
+  const user = await verifiedViewer();
+  const params = new URLSearchParams(location.search);
+  const q = (params.get('q') || '').trim().toLowerCase();
+  const cat = params.get('cat');
+
+  renderNavbar('home', user);
+  document.getElementById('guest-note').hidden = !!user;
+  if (!user && Auth.user()) {
+    document.getElementById('guest-note').textContent = 'Không xác minh được phiên đăng nhập. Vui lòng đăng nhập lại.';
+  }
+
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '<p class="empty">Đang tải bài viết...</p>'; // Hiển thị lúc chờ Server
+
+  // GỌI API XUỐNG JAVA SERVER ĐỂ LẤY DỮ LIỆU THẬT
+  function loadPosts() {
+    return fetch('/api/posts', {cache: 'no-store'})
+          .then(res => res.json())
+          .then(postsData => {
+            let list = postsData.filter(p =>
+                    (!cat || p.category === cat) &&
+                    (!q || (p.title + ' ' + p.author).toLowerCase().includes(q))
+            );
+
+            // Ghép tiêu đề khi có cả category và từ khoá tìm kiếm (trước đây cái sau ghi đè mất cái trước)
+            if (cat && q) {
+              document.getElementById('title').textContent = 'Kết quả cho “' + params.get('q') + '” trong ' + cat;
+            } else if (cat) {
+              document.getElementById('title').textContent = cat;
+            } else if (q) {
+              document.getElementById('title').textContent = 'Kết quả cho “' + params.get('q') + '”';
+            }
+            document.getElementById('count').textContent = list.length + ' bài viết';
+            document.getElementById('clear-filter').hidden = !(cat || q);
+
+            renderPosts(list, user, loadPosts);
+          })
+          .catch(err => {
+            grid.innerHTML = '<p class="empty">Lỗi kết nối máy chủ.</p>';
+          });
+
+  }
+  loadPosts();
+</script>
+</body>
+</html>

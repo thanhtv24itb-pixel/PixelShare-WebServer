@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bài viết của tôi – PixelShare</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="my-posts">
+<div id="navbar"></div>
+<main>
+  <section class="gate" id="gate" hidden>
+    <h1>Bài viết của tôi</h1>
+    <p id="login-message"></p>
+    <button class="btn btn-primary" data-auth="login">Đăng nhập</button>
+    <button class="btn" data-auth="register">Đăng ký</button>
+  </section>
+  <div class="empty" role="status" id="loading">Đang tải bài viết…</div>
+  <section class="gate" id="load-error" hidden>
+    <h1>Chưa tải được bài viết</h1>
+    <p role="alert" id="error-message"></p>
+    <button class="btn" id="retry">Thử lại</button>
+  </section>
+
+  <section id="personal" hidden>
+    <header class="profile">
+      <span class="avatar" id="avatar" aria-hidden="true"></span>
+      <div class="profile-info">
+        <p id="username"></p>
+        <h1>Bài viết của tôi</h1>
+        <div class="stats" aria-live="polite">
+          <span><strong id="post-count"></strong> Bài viết</span>
+          <span><strong id="image-count"></strong> Hình ảnh</span>
+        </div>
+      </div>
+      <a class="btn btn-primary" href="upload.html">+ Đăng bài mới</a>
+    </header>
+
+    <div class="notice" id="post-message" role="status" hidden></div>
+    <div class="post-filters" id="filters" role="search">
+      <label>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+        </svg>
+        <input type="search" id="post-search" placeholder="Tìm kiếm bài viết..." aria-label="Tìm theo tiêu đề">
+      </label>
+      <select id="post-category" aria-label="Lọc theo danh mục">
+        <option value="">Tất cả danh mục</option>
+      </select>
+    </div>
+    <section class="grid" id="grid" aria-live="polite"></section>
+    <div class="empty first-post" id="first-post" hidden>
+      <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
+        <rect x="2" y="4" width="20" height="16" rx="3"/><circle cx="8" cy="9" r="1.5"/>
+        <path d="m3 18 5-5 3 3 5-6 6 7"/>
+      </svg>
+      <h2>Bạn chưa có bài viết nào</h2>
+      <a class="btn btn-primary" href="upload.html">Đăng bài đầu tiên</a>
+    </div>
+  </section>
+</main>
+
+<script src="app.js"></script>
+<script type="module">
+  const byId = id => document.getElementById(id);
+  const search = byId('post-search');
+  const category = byId('post-category');
+  const user = Auth.user();
+  let posts = [];
+
+  // Chỉ lọc tìm kiếm trong danh sách server đã xác minh và trả về cho tài khoản này.
+  function filterPosts() {
+    const q = search.value.trim().toLowerCase();
+    const matches = posts.filter(p =>
+      (!category.value || p.category === category.value) && p.title.toLowerCase().includes(q)
+    );
+    renderPosts(matches, user, loadPosts, true);
+  }
+
+  function showPosts(data) {
+    posts = data;
+    byId('username').textContent = user;
+    byId('avatar').textContent = Array.from(user.trim())[0]?.toUpperCase() || '';
+    // Thống kê luôn lấy từ danh sách gốc, kể cả khi đang tìm kiếm.
+    byId('post-count').textContent = posts.length;
+    byId('image-count').textContent = posts.reduce((sum, p) => sum + postImages(p).length, 0);
+    byId('filters').hidden = !posts.length;
+    byId('first-post').hidden = !!posts.length;
+    if (posts.length) {
+      const selected = category.value;
+      const categories = new Set([...CATEGORIES, ...posts.map(p => p.category)]);
+      category.replaceChildren(new Option('Tất cả danh mục', ''));
+      for (const name of categories) if (name) category.add(new Option(name, name));
+      category.value = selected;
+      filterPosts();
+    } else {
+      byId('grid').replaceChildren();
+    }
+    byId('personal').hidden = false;
+  }
+
+  function clearPersonal() {
+    posts = [];
+    byId('personal').hidden = true;
+    byId('grid').replaceChildren();
+    byId('username').textContent = byId('avatar').textContent = '';
+    byId('post-count').textContent = byId('image-count').textContent = '';
+    byId('post-message').hidden = true;
+    search.value = '';
+    category.replaceChildren();
+    byId('modal')?.remove();
+    renderNavbar('mine', null);
+  }
+
+  function showError(message) {
+    clearPersonal();
+    byId('error-message').textContent = message;
+    byId('load-error').hidden = false;
+  }
+
+  async function loadPosts() {
+    byId('load-error').hidden = true;
+    byId('loading').hidden = !byId('personal').hidden;
+    try {
+      const response = await fetch('/api/my-posts', {cache: 'no-store'});
+      const data = await response.json();
+      // Bỏ kết quả cũ nếu người dùng đổi tài khoản trong lúc chờ phản hồi.
+      if (user !== Auth.user()) {
+        clearPersonal();
+        location.reload();
+        return;
+      }
+      if (response.status === 401 || !user) {
+        clearPersonal();
+        byId('login-message').textContent = user
+          ? 'Phiên đăng nhập đã hết hạn hoặc không còn hợp lệ. Vui lòng đăng nhập lại.'
+          : 'Vui lòng đăng nhập để xem và quản lý bài viết của bạn.';
+        byId('gate').hidden = false;
+        return;
+      }
+      if (!response.ok) {
+        showError(data.error || 'Không đọc được danh sách bài viết.');
+        renderNavbar('mine', user);
+        return;
+      }
+      renderNavbar('mine', user);
+      showPosts(data);
+    } catch {
+      showError('Vui lòng kiểm tra kết nối với máy chủ và thử lại.');
+    } finally {
+      byId('loading').hidden = true;
+    }
+  }
+
+  search.oninput = filterPosts;
+  category.onchange = filterPosts;
+  byId('retry').onclick = loadPosts;
+  // Dọn cả Modal khi rời trang để nút Quay lại không khôi phục dữ liệu của tài khoản cũ.
+  window.addEventListener('pagehide', clearPersonal);
+  sessionEvents?.addEventListener('message', clearPersonal);
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden) return;
+    if (user !== Auth.user() || (!byId('personal').hidden && !await verifiedViewer())) {
+      clearPersonal();
+      location.reload();
+    }
+  });
+  loadPosts();
+</script>
+</body>
+</html>
